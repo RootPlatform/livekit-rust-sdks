@@ -12,11 +12,51 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use serde::Deserialize;
 
-use crate::data_channel::DataChannelState;
+use crate::{data_channel::DataChannelState, RtcError, RtcErrorType};
+
+static REPORTED_UNPARSEABLE_STATS: AtomicBool = AtomicBool::new(false);
+
+/// libwebrtc writes doubles with the C locale's printf, so a process whose `LC_NUMERIC` is not
+/// `C` (e.g. after `gtk_init`) gets `"audioLevel":0,5`. That costs the caller this report
+/// instead of aborting the process.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn parse_stats_report(json: &str) -> Result<Vec<RtcStats>, RtcError> {
+    if json.is_empty() {
+        return Ok(vec![]);
+    }
+
+    serde_json::from_str(json).map_err(|e| {
+        let message = format!(
+            "unparseable stats report: {e} (near `{}`)",
+            excerpt_at(json, e.line(), e.column())
+        );
+        if !REPORTED_UNPARSEABLE_STATS.swap(true, Ordering::Relaxed) {
+            log::error!("{message}");
+        }
+        RtcError { error_type: RtcErrorType::Internal, message }
+    })
+}
+
+fn excerpt_at(json: &str, line: usize, column: usize) -> &str {
+    const RADIUS: usize = 40;
+    let text = json.lines().nth(line.saturating_sub(1)).unwrap_or(json);
+    let mut start = column.saturating_sub(RADIUS).min(text.len());
+    let mut end = column.saturating_add(RADIUS).min(text.len());
+    while !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    &text[start..end]
+}
 
 /// Values from https://www.w3.org/TR/webrtc-stats/ (NOTE: Some of the structs are not in the SPEC
 /// but inside libwebrtc)
@@ -649,5 +689,39 @@ mod tests {
         let RtcStats::OutboundRtp(outbound) = &stats[1] else { panic!("expected outbound-rtp") };
         assert_eq!(outbound.outbound.scalability_mode, "L1T3");
         assert_eq!(outbound.outbound.rid, "f");
+    }
+
+    #[test]
+    fn decimal_comma_report_is_an_error_not_a_panic() {
+        let json = r#"[{"type":"media-source","id":"SA1","timestamp":1,"kind":"audio","audioLevel":0,5,"totalAudioEnergy":1857,25}]"#;
+
+        let error = parse_stats_report(json).expect_err("a decimal comma must not parse");
+
+        assert!(matches!(error.error_type, RtcErrorType::Internal));
+        assert!(error.message.contains("key must be a string"), "{}", error.message);
+        assert!(error.message.contains("\"audioLevel\":0,5"), "{}", error.message);
+    }
+
+    #[test]
+    fn decimal_point_report_still_parses() {
+        let json = r#"[{"type":"media-source","id":"SA1","timestamp":1,"kind":"audio","audioLevel":0.5,"totalAudioEnergy":1857.25}]"#;
+
+        let stats = parse_stats_report(json).expect("a decimal point parses");
+
+        assert!(matches!(stats[0], RtcStats::MediaSource(_)));
+    }
+
+    #[test]
+    fn empty_report_is_empty() {
+        assert!(parse_stats_report("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn excerpt_stays_on_char_boundaries() {
+        let json = "[{\"label\":\"ééééééééééééééééééééééééééééééééééééééééééééé\",x}]";
+
+        let error = parse_stats_report(json).expect_err("bare key");
+
+        assert!(error.message.contains("near `"), "{}", error.message);
     }
 }
