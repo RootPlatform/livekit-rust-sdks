@@ -3674,6 +3674,17 @@ unchanged. The merge commit (f5d21d79) lists the conflict resolutions; in short:
 - Join-time track publishing (upstream #1050) runs the fork's sender setup: video tracks feed
   `add_video_track`, stereo and external audio tracks register as before.
 
+## hw.13 (2026-12-02)
+
+`rootapp-ffi/v0.16.0-hw.13`: hw.12 plus one fix. A stats report that doesn't parse is an
+`RtcErrorType::Internal` error from `get_stats` (`RtpSender`, `RtpReceiver`, `PeerConnection`)
+instead of a panic. libwebrtc formats doubles with the C locale's printf, so once something in the
+process changes `LC_NUMERIC` (the desktop's in-process WebKitGTK runs `gtk_init`, which calls
+`setlocale(LC_ALL, "")`), an es_AR or de_DE user's report carries `"audioLevel":0,5`, and the old
+`unwrap` aborted the app (ROOT-DESKTOP-530, desktop 0.9.169 on Linux). `stats::parse_stats_report`
+puts the text around the failing column in the error and logs the first failure once. The
+desktop also resets `LC_NUMERIC` itself; this is the backstop. Protocol and libwebrtc unchanged.
+
 ## Branch history (`rootapp/mf-hw-video` on top of `livekit-ffi/v0.12.76`)
 
 | Commit | Change |
