@@ -2084,13 +2084,8 @@ a=rtpmap:0 PCMU/8000\r\n"
         );
         let offer = transport.create_initial_offer().await.unwrap().expect("no initial offer");
         assert_eq!(audio_nack(&offer.to_string()), [true; 3]);
-        let pending = transport
-            .inner
-            .lock()
-            .await
-            .pending_initial_offer
-            .as_ref()
-            .map(|p| p.offer.to_string());
+        let pending =
+            transport.inner.lock().await.pending_initial_offer.as_ref().map(|p| p.to_string());
         assert_eq!(pending, Some(offer.to_string()), "stored offer differs from the sent offer");
 
         let remote = factory.create_peer_connection(RtcConfiguration::default()).unwrap();
