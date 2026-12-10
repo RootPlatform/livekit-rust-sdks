@@ -3685,6 +3685,66 @@ process changes `LC_NUMERIC` (the desktop's in-process WebKitGTK runs `gtk_init`
 puts the text around the failing column in the error and logs the first failure once. The
 desktop also resets `LC_NUMERIC` itself; this is the backstop. Protocol and libwebrtc unchanged.
 
+## hw.14 (not released)
+
+`rootapp-ffi/v0.18.0-hw.14`: hw.13 merged with upstream's `livekit-ffi/v0.18.0` tag (505e01af, 24
+commits since 0.16.0), not `main`: the six later commits (signal WebSocket TCP racing #1772, last pong
+time on resume #1804, protocol v1.56.0 #1805, ...) wait for the next upstream release, so the FFI
+proto matches the official 0.18.0 binaries. The FFI version is now 0.18.0; release tags for this line
+are `rootapp-ffi/v0.18.0-hw.<n>`.
+
+**libwebrtc `webrtc-a545de4` -> `webrtc-a6e4448`** (webrtc-sdk, 17 commits, none behind). For the
+fork:
+
+- `RtpParameters::fec_protection` (#329) and the FlexFEC send stats crash fix for streams without a
+  FlexFEC SSRC (#351): the libwebrtc half of FlexFEC below.
+- **The media engine lives as long as the `PeerConnectionFactory`** (#333): the factory's constructor
+  takes a `ConnectionContext::MediaEngineReference` and its destructor drops it. The voice engine now
+  initializes (`adm_helpers::Init`, `RegisterAudioCallback`) when the runtime builds its factory and
+  never terminates before `~PeerConnectionFactory`. `RootVoiceEngineHold`'s reference ("The voice
+  engine without a call") is now one more on a count that never reaches 0; it stays, harmless, for a
+  build without #333. `AdmProxy::Init` is a no-op and `Terminate` only stops what libwebrtc started,
+  so an early init opens no device. The `root_engine_*` harness builds a `ConnectionContext`
+  directly and does not cover this. Live-test the mic test before any call, the join and leave chimes,
+  a managed (no platform audio) call's remote audio, and two calls in a row on one runtime.
+- The APM and ADM mute is computed over every send channel of the voice engine (#336), not the muted
+  stream's own: muting one PeerConnection's track no longer mutes capture for the other.
+- `OnTrack` fires again when a receiving transceiver gains a remote stream (#321). The SDK's
+  `process_remote_track_addition` and the `RtcEvent::Track` handler share `dispatched_streams`, so a
+  `(mid, stream_id)` is still dispatched once.
+- Not used by the fork: E2EE frame fixes (#324, #327, #328, #332), iOS/Apple and Android changes,
+  packet trailer metadata (#344), the platform processing readback skip (#296).
+
+What the fork takes from upstream:
+
+- **FlexFEC** (#1424, #1668, #1765). The field trials `WebRTC-FlexFEC-03` and
+  `WebRTC-FlexFEC-03-Advertised` are always on, and a single-layer video sender keeps `flexfec-03` in
+  its codec preferences, so FlexFEC is negotiated for every video track published without simulcast
+  (a desktop camera or share with one layer). How much repair is sent is per track,
+  `TrackPublishOptions.fec` (field 14, default disabled, so nothing is sent until the desktop asks).
+  Subscribers can ask the SFU for repair on a subscribed video track with
+  `SetRemoteTrackPublicationFecProtectionRequest` (FfiRequest 94), which needs a server with
+  downstream FlexFEC (livekit/livekit#5195).
+- **RTX stays negotiated with a codec preference.** The same change keeps `video/rtx` in the
+  preference list. Before, setting the requested codec dropped it, so video retransmissions went out
+  on the media SSRC.
+- **Unpublishing during a reconnect no longer hangs** (#1629): FFI unpublish requests are matched to
+  `LocalTrackUnpublished` and time out. `unpublish_track` and the full-reconnect republish now share
+  `finish_unpublish`; the fork's `release_video_encoder` and `release_send_section` (see "Unpublish
+  and the publisher SDP") run there, only when `remove_track` succeeds, as before. The republish's
+  `remove_track` on the new session fails for the old sender, so it releases nothing, also as before.
+- Signalling closes when a connect is cancelled (#1745); `Room::prepare_connection` and the FFI's
+  `PrepareConnectionRequest` (93) warm DNS, TLS and the region list before a connect (#1711); token
+  mode (#1715). Region list fetch, refresh and failover changes (#1707-#1710) apply to LiveKit Cloud
+  URLs only.
+- The Session API crate (`livekit-session`, #1593) and the release tooling; the desktop does not use
+  them.
+
+Conflicts (the merge commit lists them): `room.proto` (`fec = 14` next to the fork's 100/101 fields),
+`conversion/room.rs` and `publication/remote.rs` (both sides' fields and tests), `peer_connection_factory.cpp`
+(`RootAppFieldTrials` and `EnableFlexFecFieldTrials` both in the composite), `local_participant.rs`
+(see unpublish above).
+
 ## Branch history (`rootapp/mf-hw-video` on top of `livekit-ffi/v0.12.76`)
 
 | Commit | Change |
