@@ -3745,6 +3745,47 @@ Conflicts (the merge commit lists them): `room.proto` (`fec = 14` next to the fo
 (`RootAppFieldTrials` and `EnableFlexFecFieldTrials` both in the composite), `local_participant.rs`
 (see unpublish above).
 
+## hw.15 (not released)
+
+`rootapp-ffi/v0.19.0-hw.15`: hw.14 merged with upstream's `livekit-ffi/v0.19.0` tag (7c1db582, 19
+commits since 0.18.0). The FFI version is now 0.19.0; release tags for this line are
+`rootapp-ffi/v0.19.0-hw.<n>`. libwebrtc is unchanged (`webrtc-a6e4448`), and so is everything under
+`webrtc-sys` except upstream's frame cryptor and log sink edits.
+
+What the fork takes from upstream:
+
+- **A server-initiated move resumes instead of fully reconnecting** (#1820). When the SFU moves a
+  participant to another server it sends `Leave{action: Resume}` and closes the WebSocket at once. The
+  close used to arrive while the resume was running and set the sticky `full_reconnect`, so most moves
+  ended as full reconnects: a new participant SID, a leave and rejoin seen by the room, and republished
+  tracks (the path behind the desktop's "mic dead after reconnect"). The engine now tracks whether the
+  running resume has reopened the signal link, and a close before that no longer escalates. Every other
+  failure during a reconnect still escalates. Upstream measured 74% of moves ending in a full reconnect
+  before, none after.
+- **A resume sends the last pong time** (#1804, with protocol v1.56.0, #1805). The server replays the
+  participant disconnects the client missed from that point, so a participant that left during an
+  outage no longer stays in the participant list.
+- **Signal WebSocket TCP connects race** (#1772, `livekit-net/src/native/direct.rs`): a new attempt
+  every 250 ms on a new socket and the next resolved address, the first to connect wins. A dropped SYN
+  no longer holds the connect until the 5 s signal timeout. TLS and the upgrade still go through
+  `tokio_tungstenite::client_async_tls_with_config` with no connector, as `connect_async` did, so the
+  bundled Mozilla roots (`rustls-tls-webpki-roots`, see "TLS roots") apply as before. The proxy path
+  keeps the fork's roots and native-tls tunnel and now opens its proxy socket with the same race.
+- `Room::prepare_connection` (FfiRequest 93) now opens the TCP and TLS connection that the next
+  connect to that host takes (#1815, `livekit-net/src/native/prepared.rs` and `tls.rs`). The desktop
+  does not call it yet. `tls.rs` builds its own rustls config only for native roots without webpki
+  roots; with the fork's features it defers to `tokio-tungstenite`.
+- Not used by the fork: data track dynacast and `local_data_track_has_subscribers` (FfiRequest 95),
+  E2EE key ring and data channel encryption fixes, Dart bindings, AgentDB compression, release
+  tooling.
+
+Conflicts: only `webrtc-sys/src/webrtc.cpp`. Upstream registers the log sink at `LS_INFO` instead of
+`LS_VERBOSE` (#1816). The fork's `LogSink` already takes its minimum from the Rust log level
+(`set_min_severity`, see "Logging"), so the fork's side is kept. The other files both sides changed
+(`rtc_engine/mod.rs`, `rtc_session.rs`, `room/mod.rs`, `local_participant.rs`, `proxy.rs`, `ffi.proto`,
+`requests.rs`) merged without conflicts, and the fork's diff against upstream in each is the same size
+before and after the merge.
+
 ## Branch history (`rootapp/mf-hw-video` on top of `livekit-ffi/v0.12.76`)
 
 | Commit | Change |
