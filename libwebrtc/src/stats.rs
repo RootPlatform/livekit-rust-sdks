@@ -481,7 +481,9 @@ pub mod dictionaries {
         pub encoder_implementation: String,
         pub power_efficient_encoder: bool,
         pub active: bool,
-        pub scalability_mode: String,
+        // libwebrtc reports this stat as `scalabilityMode`.
+        #[serde(rename = "scalabilityMode")]
+        pub scalibility_mode: String,
     }
 
     #[derive(Debug, Default, Clone, Deserialize)]
@@ -687,7 +689,7 @@ mod tests {
         assert_eq!(inbound.inbound.total_freezes_duration, 0.75);
 
         let RtcStats::OutboundRtp(outbound) = &stats[1] else { panic!("expected outbound-rtp") };
-        assert_eq!(outbound.outbound.scalability_mode, "L1T3");
+        assert_eq!(outbound.outbound.scalibility_mode, "L1T3");
         assert_eq!(outbound.outbound.rid, "f");
     }
 

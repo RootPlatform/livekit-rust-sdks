@@ -3786,6 +3786,37 @@ Conflicts: only `webrtc-sys/src/webrtc.cpp`. Upstream registers the log sink at 
 `requests.rs`) merged without conflicts, and the fork's diff against upstream in each is the same size
 before and after the merge.
 
+## hw.16 (not released)
+
+hw.15 merged with upstream `main` at 326c7f56 (2026-12-24): `livekit-ffi/v0.20.0` plus the three commits
+after it, 11 commits since 0.19.0. The FFI version is now 0.20.0; release tags for this line are
+`rootapp-ffi/v0.20.0-hw.<n>`. libwebrtc is unchanged (`webrtc-a6e4448`).
+
+What the fork takes from upstream:
+
+- **FlexFEC defaults to adaptive** (#1846). `TrackPublishOptions.fec` left unset used to mean no repair
+  packets; it now means adaptive repairs for video published without simulcast, and subscribers without
+  adaptive stream ask for repairs too. `RoomOptions.flex_fec = false` leaves `flexfec-03` out of both
+  directions. A desktop that wants hw.15's traffic sends an empty `FecProtection` (disabled) or turns the
+  room switch off. New request 96 changes a published track's protection.
+- **Subscriber settings are sent one at a time per publication** (#1846), so an older update can no longer
+  overwrite a newer one, and requested protection survives a full reconnect.
+- **VP9 and AV1 simulcast** with an `L1Tx` scalability mode (#1870), on server 1.13.7 or newer. The desktop
+  sets no scalability mode. `scalibility_mode` in the outbound stats is filled; the fork's own fix for
+  that (a renamed field) is dropped for upstream's.
+- **A buffering audio source no longer uses freed memory when dropped** (#1878). The fork already deleted
+  the queue first; both sides make the same change and the fork's is kept.
+- **macOS: `get_cv_pixel_buffer` no longer keeps every pixel buffer until the thread exits** (#1763).
+- The slow-handler warning no longer formats every engine event (#1817); data track frames are no longer
+  dropped across tracks (#1792).
+
+Conflicts: `stats.rs` (upstream's), `conversion/room.rs` (both tests), `options.rs`,
+`publication/remote.rs` (both fields), `peer_transport.rs`, `audio_track.cpp` (the fork's). In
+`peer_transport.rs` the answer gets stereo, then Opus NACK, then the FlexFEC removal, parsed once. In
+`options.rs` the custom layer ladder now also carries the VP9/AV1 scalability mode, and an empty
+`simulcast_layers` list means a single encoding as upstream tests it; the FFI maps an empty list to unset,
+so the desktop still gets the default ladder.
+
 ## Branch history (`rootapp/mf-hw-video` on top of `livekit-ffi/v0.12.76`)
 
 | Commit | Change |
